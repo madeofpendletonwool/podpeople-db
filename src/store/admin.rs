@@ -109,7 +109,7 @@ pub struct DumpImportReport {
 pub async fn import_dump(conn: &mut SqliteConnection, dump: &serde_json::Value) -> AppResult<DumpImportReport> {
     use std::collections::HashMap;
 
-    use crate::normalize::{clean_name, normalize_feed_url, normalize_name};
+    use crate::normalize::{clean_name, normalize_client_feed_url, normalize_name};
     use crate::store::{credits, people, podcasts};
 
     let mut report = DumpImportReport::default();
@@ -146,7 +146,7 @@ pub async fn import_dump(conn: &mut SqliteConnection, dump: &serde_json::Value) 
     for p in arr("podcasts") {
         let Some(id) = n(&p, "id") else { continue };
         let index_id = n(&p, "podcastindex_id").filter(|i| *i > 0);
-        let feed_url = s(&p, "feed_url").as_deref().and_then(normalize_feed_url);
+        let feed_url = s(&p, "feed_url").as_deref().and_then(normalize_client_feed_url);
         let mut existing: Option<i64> = None;
         if let Some(pi) = index_id {
             existing = sqlx::query_scalar("SELECT id FROM podcasts WHERE podcastindex_id = ?").bind(pi).fetch_optional(&mut *conn).await?;

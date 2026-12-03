@@ -41,7 +41,7 @@ pub async fn find(state: &AppState, key: &PodcastKey) -> AppResult<Option<Podcas
             return Ok(Some(p));
         }
     }
-    if let Some(url) = key.feed_url.as_deref().and_then(crate::normalize::normalize_feed_url) {
+    if let Some(url) = key.feed_url.as_deref().and_then(crate::normalize::normalize_client_feed_url) {
         if let Some(p) = podcasts::by_feed_url(&state.db, &url).await? {
             return Ok(Some(p));
         }
@@ -68,7 +68,7 @@ pub async fn find_or_add(state: &AppState, key: &PodcastKey) -> AppResult<Option
     } else {
         None
     };
-    let new_id = match (new_id, key.feed_url.as_deref().and_then(crate::normalize::normalize_feed_url)) {
+    let new_id = match (new_id, key.feed_url.as_deref().and_then(crate::normalize::normalize_client_feed_url)) {
         (Some(id), _) => id,
         (None, Some(url)) => {
             // Validate it's really a feed before storing anything.
