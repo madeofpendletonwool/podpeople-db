@@ -141,6 +141,47 @@ pub fn normalize_feed_url(raw: &str) -> Option<String> {
     Some(u.to_string())
 }
 
+/// A feed URL as given to us by a client: like [`normalize_feed_url`], but None when it looks
+/// like it carries a secret (credentials, a key in the query string or path, a paid-feed host).
+/// Those are never stored, fetched or published. Feed URLs from the Podcast Index skip this.
+pub fn normalize_client_feed_url(raw: &str) -> Option<String> {
+    let url = normalize_feed_url(raw)?;
+    (!looks_private(&url::Url::parse(&url).ok()?)).then_some(url)
+}
+
+const PLAIN_QUERY_KEYS: &[&str] = &["format", "type", "output", "fmt", "feed", "lang", "language"];
+const PRIVATE_SEGMENTS: &[&str] = &["private", "premium", "members", "member", "subscriber", "subscribers", "token", "auth"];
+const PREMIUM_HOSTS: &[&str] = &["patreon.com", "supercast.com", "memberful.com", "glow.fm", "supportingcast.fm", "supporter.fm"];
+
+fn looks_private(u: &url::Url) -> bool {
+    if !u.username().is_empty() || u.password().is_some() {
+        return true;
+    }
+    let host = u.host_str().unwrap_or_default().to_ascii_lowercase();
+    if PREMIUM_HOSTS.iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))) {
+        return true;
+    }
+    if u.query_pairs().any(|(k, v)| !PLAIN_QUERY_KEYS.contains(&k.to_ascii_lowercase().as_str()) || looks_like_token(&v)) {
+        return true;
+    }
+    if u.query().is_some_and(|q| !q.is_empty()) && u.query_pairs().next().is_none() {
+        return true;
+    }
+    u.path_segments().into_iter().flatten().any(|seg| {
+        let seg = seg.to_ascii_lowercase();
+        let stem = seg.rsplit_once('.').map_or(seg.as_str(), |(s, _)| s);
+        PRIVATE_SEGMENTS.contains(&stem) || looks_like_token(stem)
+    })
+}
+
+/// A long run of letters and digits with no separators: a key, not a name or a UUID.
+fn looks_like_token(s: &str) -> bool {
+    s.len() >= 24
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && s.chars().any(|c| c.is_ascii_digit())
+        && s.chars().any(|c| c.is_ascii_alphabetic())
+}
+
 /// Accept only http(s) URLs for user-supplied links and images.
 pub fn clean_url(raw: Option<&str>) -> Option<String> {
     let raw = raw?.trim();
@@ -176,6 +217,28 @@ pub fn de_opt_i64<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_feed_urls_with_secrets_are_refused() {
+        for url in [
+            "https://feeds.megaphone.fm/ADL9840290619",
+            "https://anchor.fm/s/1234abcd/podcast/rss",
+            "http://feeds.feedburner.com/show?format=xml",
+            "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/A91018A4-EA4F-4130-BF55-AE270180C327/podcast.rss",
+        ] {
+            assert!(normalize_client_feed_url(url).is_some(), "{url}");
+        }
+        for url in [
+            "https://www.patreon.com/rss/creator?auth=abc",
+            "https://show.supercast.com/feeds/aB3dE5gH7jK9mN1pQ3sT5vX7",
+            "https://api.substack.com/feed/podcast/123/private/2b1c.rss",
+            "https://example.com/feed.xml?token=whatever",
+            "https://user:pass@example.com/feed.xml",
+            "https://example.com/feeds/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b.xml",
+        ] {
+            assert!(normalize_client_feed_url(url).is_none(), "{url}");
+        }
+    }
 
     #[test]
     fn normalizes_names() {

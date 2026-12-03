@@ -13,7 +13,7 @@ use sqlx::{Row, SqlitePool};
 
 use crate::db::{fmt_ts, parse_ts, Db};
 use crate::error::{AppError, AppResult};
-use crate::normalize::{normalize_feed_url, normalize_name, normalize_role, slugify};
+use crate::normalize::{normalize_client_feed_url, normalize_name, normalize_role, slugify};
 use crate::store::submissions::Payload;
 
 #[derive(Debug, Default, serde::Serialize)]
@@ -68,7 +68,7 @@ pub async fn import(v1_path: &Path, db: &Db) -> AppResult<ImportReport> {
     for row in sqlx::query("SELECT id, title, feed_url FROM podcasts").fetch_all(&v1).await? {
         let index_id: i64 = row.try_get("id")?;
         let title: String = row.try_get::<Option<String>, _>("title")?.unwrap_or_default();
-        let feed_url = row.try_get::<Option<String>, _>("feed_url")?.as_deref().and_then(normalize_feed_url);
+        let feed_url = row.try_get::<Option<String>, _>("feed_url")?.as_deref().and_then(normalize_client_feed_url);
         // v1 used 0 for "not from the Index".
         let index_col = (index_id > 0).then_some(index_id);
         let existing: Option<i64> = match &feed_url {
